@@ -445,7 +445,8 @@ mod tests {
     }
 
     #[test]
-    fn synthetic_cd_wav_round_trips_through_flac() {
+    fn synthetic_cd_wav_round_trips_through_flac_with_metadata() {
+        use lofty::prelude::{Accessor, TaggedFileExt};
         let directory = std::env::temp_dir().join(format!("cassette-rip-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&directory).unwrap();
         let wav = directory.join("Test 音楽.wav");
@@ -459,6 +460,30 @@ mod tests {
         fs::write(&wav, input).unwrap();
         encode_flac(&wav, &flac).unwrap();
 
+        let mut track = crate::CdRipMetadataTrack {
+            number: 2,
+            title: "Ark".to_owned(),
+            artist: String::new(),
+            disc_number: None,
+        };
+        let (filename, warning) = crate::cd_track_filename_from_metadata(2, Some(&track));
+        assert_eq!(filename, "02 - Ark.flac");
+        assert!(warning.is_none());
+        let tagged_flac = directory.join(filename);
+        fs::rename(flac, &tagged_flac).unwrap();
+        let metadata = crate::CdRipMetadata::default();
+        crate::write_flac_tags(&tagged_flac, &metadata, &track, 2, None).unwrap();
+        let tags = lofty::read_from_path(&tagged_flac).unwrap();
+        assert_eq!(tags.primary_tag().unwrap().title().as_deref(), Some("Ark"));
+
+        track.title.clear();
+        crate::write_flac_tags(&tagged_flac, &metadata, &track, 2, None).unwrap();
+        let tags = lofty::read_from_path(&tagged_flac).unwrap();
+        assert_eq!(
+            tags.primary_tag().unwrap().title().as_deref(),
+            Some("Track 02")
+        );
+
         let pipeline = gst::parse::launch(
             "filesrc name=source ! flacparse ! flacdec ! audio/x-raw,format=S16LE,channels=2,rate=44100 ! filesink name=sink",
         )
@@ -468,7 +493,7 @@ mod tests {
         pipeline
             .by_name("source")
             .unwrap()
-            .set_property("location", flac.to_str().unwrap());
+            .set_property("location", tagged_flac.to_str().unwrap());
         pipeline
             .by_name("sink")
             .unwrap()
