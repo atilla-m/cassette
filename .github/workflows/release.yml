@@ -172,6 +172,7 @@ jobs:
       - run: npm run build
       - run: npm run check
       - run: npm run test:updater
+      - run: npm run test:cd-rip
       - run: python3 scripts/test-signature-safety.py
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - run: cargo test --manifest-path src-tauri/Cargo.toml

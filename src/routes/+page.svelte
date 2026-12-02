@@ -154,6 +154,7 @@
   } from "$lib/types/library";
   import { sendLinuxPlaybackNotification } from "$lib/utils/linuxNotifications";
   import { localImageSource } from "$lib/utils/localImage";
+  import { createCdRipMetadataSnapshot, mergeCdLookupMetadata } from "$lib/utils/cdRipMetadata";
   import { ListeningTimeBuffer, PlaybackListenProgress } from "$lib/utils/playbackListenProgress";
   import {
     PlaybackSeekCoordinator,
@@ -569,6 +570,7 @@
   let cdDurationSeconds = $derived(cdTracks.reduce((total, track) => total + (track.durationSeconds ?? 0), 0));
   let cdRawOutput = $state("");
   let detectedCdKey: string | null = null;
+  const cdManuallyEditedFields = new Set<string>();
   let cdDetectionRevision = 0;
   let cdCoverRequest = 0;
   let cdOutputFolder = $state<string | null>(null);
@@ -3165,6 +3167,7 @@
       }
     } catch (error) {
       detectedCdKey = null;
+      cdManuallyEditedFields.clear();
       audioCdFound = false;
       cdTracks = [];
       cdRipMetadata = null;
@@ -3188,6 +3191,7 @@
     }));
     cdRawOutput = result.rawOutput;
     cdRipError = result.error;
+    if (!sameDisc) cdManuallyEditedFields.clear();
     cdRipMetadata = defaultCdRipMetadata(cdTracks, sameDisc ? cdRipMetadata : null);
   }
 
@@ -3250,10 +3254,10 @@
     cdMetadataMessage = result.releases.length === 1
       ? "One MusicBrainz release found."
       : `${result.releases.length} MusicBrainz releases found. Choose the matching release.`;
-    selectCdMetadataRelease(result.releases[0]);
+    selectCdMetadataRelease(result.releases[0], true);
   }
 
-  function selectCdMetadataRelease(release: CdMetadataRelease) {
+  function selectCdMetadataRelease(release: CdMetadataRelease, preserveManualEdits = false) {
     if (isRippingCd) {
       return;
     }
@@ -3262,10 +3266,12 @@
     isLookingUpCdCover = false;
     const existingManualCover = cdRipMetadata?.cover?.source === "manual" ? cdRipMetadata.cover : null;
     selectedCdReleaseId = release.id;
-    cdRipMetadata = {
-      ...metadataFromRelease(release, cdTracks),
-      cover: existingManualCover,
-    };
+    const incoming = metadataFromRelease(release, cdTracks);
+    const metadata = preserveManualEdits && cdRipMetadata
+      ? mergeCdLookupMetadata(cdRipMetadata, incoming, cdManuallyEditedFields)
+      : incoming;
+    cdRipMetadata = { ...metadata, cover: existingManualCover };
+    if (!preserveManualEdits) cdManuallyEditedFields.clear();
     cdMetadataError = null;
     cdCoverError = null;
     cdCoverMessage = existingManualCover ? "Manual cover selected" : null;
@@ -3371,8 +3377,8 @@
       }
     }
 
+    const ripMetadataSnapshot = createCdRipMetadataSnapshot(cdRipMetadata ?? defaultCdRipMetadata(cdTracks, null));
     isRippingCd = true;
-    const ripMetadataSnapshot = cloneCdRipMetadata(metadataForRip());
     cdRipMetadataSnapshot = ripMetadataSnapshot;
     cdRipError = null;
     cdRipMessage = "Starting CD rip...";
@@ -3501,50 +3507,12 @@
     };
   }
 
-  function metadataForRip(): CdRipMetadata | null {
-    if (!cdRipMetadata || !metadataHasUserValue(cdRipMetadata)) {
-      return null;
-    }
-
-    return cdRipMetadata;
-  }
-
-  function cloneCdRipMetadata(metadata: CdRipMetadata | null): CdRipMetadata | null {
-    if (!metadata) {
-      return null;
-    }
-
-    return {
-      albumArtist: metadata.albumArtist,
-      albumTitle: metadata.albumTitle,
-      year: metadata.year,
-      genre: metadata.genre,
-      discNumber: metadata.discNumber,
-      cover: metadata.cover ? { ...metadata.cover } : null,
-      tracks: metadata.tracks.map((track) => ({ ...track })),
-    };
-  }
-
-  function metadataHasUserValue(metadata: CdRipMetadata) {
-    return Boolean(
-      metadata.albumArtist.trim()
-      || metadata.albumTitle.trim()
-      || metadata.year.trim()
-      || metadata.genre.trim()
-      || metadata.discNumber
-      || metadata.tracks.some((track) => (
-        track.artist.trim()
-        || track.discNumber
-        || track.title.trim() !== `Track ${String(track.number).padStart(2, "0")}`
-      )),
-    );
-  }
-
   function updateCdAlbumMetadata(key: "albumArtist" | "albumTitle" | "year" | "genre", value: string) {
     if (isRippingCd) {
       return;
     }
 
+    cdManuallyEditedFields.add(key);
     cdRipMetadata = {
       ...(cdRipMetadata ?? defaultCdRipMetadata(cdTracks, null)),
       [key]: value,
@@ -3557,13 +3525,14 @@
     }
 
     const parsed = Number.parseInt(value, 10);
+    cdManuallyEditedFields.add("discNumber");
     const discNumber = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
     const metadata = cdRipMetadata ?? defaultCdRipMetadata(cdTracks, null);
 
     cdRipMetadata = {
       ...metadata,
       discNumber,
-      tracks: metadata.tracks.map((track) => ({ ...track, discNumber: track.discNumber ?? discNumber })),
+      tracks: metadata.tracks.map((track) => ({ ...track, discNumber })),
     };
   }
 
@@ -3572,6 +3541,7 @@
       return;
     }
 
+    cdManuallyEditedFields.add(`track.${trackNumber}.${key}`);
     const metadata = cdRipMetadata ?? defaultCdRipMetadata(cdTracks, null);
 
     cdRipMetadata = {

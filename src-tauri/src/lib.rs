@@ -460,7 +460,7 @@ struct CdRipCover {
     extension: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CdRipMetadata {
     album_artist: String,
@@ -3040,10 +3040,11 @@ fn rip_cd_to_flac_blocking(
     #[cfg(target_os = "linux")]
     let encode_track = rip_track_with_system_tools;
 
-    let (rip_folder_name, folder_warning) = cd_rip_folder_name(metadata.as_ref());
+    let metadata = metadata.unwrap_or_default();
+    let (rip_folder_name, folder_warning) = cd_rip_folder_name(Some(&metadata));
     let rip_folder = create_cd_rip_folder(&output_root, &rip_folder_name)?;
     let rip_folder_string = rip_folder.to_string_lossy().to_string();
-    let (prepared_cover, cover_warning) = prepare_cd_cover(metadata.as_ref(), &rip_folder);
+    let (prepared_cover, cover_warning) = prepare_cd_cover(Some(&metadata), &rip_folder);
 
     emit_cd_rip_event(
         &app,
@@ -3061,14 +3062,19 @@ fn rip_cd_to_flac_blocking(
     let mut ripped_tracks = Vec::with_capacity(tracks.len());
 
     for detected_track in tracks {
-        let metadata_track = metadata.as_ref().and_then(|metadata| {
-            metadata
-                .tracks
-                .iter()
-                .find(|track| track.number == detected_track.number)
-        });
+        let fallback_track = CdRipMetadataTrack {
+            number: detected_track.number,
+            title: String::new(),
+            artist: String::new(),
+            disc_number: None,
+        };
+        let metadata_track = metadata
+            .tracks
+            .iter()
+            .find(|track| track.number == detected_track.number)
+            .unwrap_or(&fallback_track);
         let (output_filename, filename_warning) =
-            cd_track_filename_from_metadata(detected_track.number, metadata_track);
+            cd_track_filename_from_metadata(detected_track.number, Some(metadata_track));
         let output_path = rip_folder.join(&output_filename);
         let wav_path = rip_folder.join(format!(".track-{:02}.wav", detected_track.number));
         let staged_flac = wav_path.with_extension("flac.part");
@@ -3103,12 +3109,9 @@ fn rip_cd_to_flac_blocking(
             let _ = fs::remove_file(&staged_flac);
         }
         let result = result.map(|()| {
-            let (Some(metadata), Some(metadata_track)) = (metadata.as_ref(), metadata_track) else {
-                return None;
-            };
             write_flac_tags(
                 &output_path,
-                metadata,
+                &metadata,
                 metadata_track,
                 track_total,
                 prepared_cover.as_ref(),
@@ -3668,13 +3671,18 @@ fn cd_track_filename_from_metadata(
     metadata_track: Option<&CdRipMetadataTrack>,
 ) -> (String, Option<String>) {
     let fallback = format!("Track {track_number:02}");
-    let title = metadata_track
-        .map(|track| track.title.as_str())
-        .filter(|title| !title.trim().is_empty())
-        .unwrap_or(&fallback);
-    let (safe_title, warning) = sanitize_path_component(title, &fallback);
+    let title = cd_track_title(track_number, metadata_track);
+    let (safe_title, warning) = sanitize_path_component(&title, &fallback);
 
     (format!("{track_number:02} - {safe_title}.flac"), warning)
+}
+
+fn cd_track_title(track_number: u32, metadata_track: Option<&CdRipMetadataTrack>) -> String {
+    metadata_track
+        .map(|track| track.title.trim())
+        .filter(|title| !title.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("Track {track_number:02}"))
 }
 
 fn cd_rip_folder_name(metadata: Option<&CdRipMetadata>) -> (String, Option<String>) {
@@ -3857,9 +3865,7 @@ fn write_flac_tags(
         .map_err(|error| format!("Could not read encoded FLAC for tagging: {error}"))?;
     let mut tag = Tag::new(TagType::VorbisComments);
 
-    if !metadata_track.title.trim().is_empty() {
-        tag.set_title(metadata_track.title.trim().to_owned());
-    }
+    tag.set_title(cd_track_title(metadata_track.number, Some(metadata_track)));
 
     if !metadata_track.artist.trim().is_empty() {
         tag.set_artist(metadata_track.artist.trim().to_owned());
