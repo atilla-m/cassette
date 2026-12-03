@@ -108,7 +108,7 @@
   import TrackList from "$lib/components/TrackList.svelte";
   import { buildAlbums, buildArtists, buildGenres } from "$lib/data/libraryViews";
   import { statsRangeForPeriod, type StatsPeriod } from "$lib/utils/statsPeriod";
-  import { listeningDurationLabel, listeningTotalLabel, resolveStatsPlayback, statsDayValueLabel } from "$lib/utils/listeningStats";
+  import { listeningDurationLabel, resolveStatsPlayback, statsDayValueLabel } from "$lib/utils/listeningStats";
   import type { ListeningStats, ListeningImportPreview, RecentListen } from "$lib/types/listening";
   import { albums as mockAlbums, artists as mockArtists, genres as mockGenres, navItems } from "$lib/data/mockLibrary";
   import { ENABLE_EXPERIMENTAL_VIDEOS } from "$lib/featureFlags";
@@ -189,7 +189,7 @@
   import { isTauri } from "@tauri-apps/api/core";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import packageInfo from "../../package.json";
 
   type SongSortKey = "title" | "artist" | "album" | "duration" | "recentlyAdded" | "recentlyPlayed" | ActivitySortOrder;
@@ -862,7 +862,7 @@
   let statsActiveDays = $derived(statsDailyActivity.filter((amount) => amount > 0).length);
   let statsOverview = $derived([
     ...(showPlayCounts ? [{ label: "Plays", value: statsTotalPlays }] : []),
-    ...(showListeningTime ? [{ label: "Listening time", value: listeningTotalLabel(statsTotalListenedMs, statsTotalPlays) }] : []),
+    ...(showListeningTime ? [{ label: "Listening time", value: listeningDurationLabel(statsTotalListenedMs) }] : []),
     { label: "Songs played", value: statsDistinctTracks },
     { label: "Artists played", value: statsDistinctArtists },
     { label: "Active days", value: statsActiveDays },
@@ -874,6 +874,7 @@
   let songFormatOptions = $derived<DropdownOption[]>(availableFormats.map((format) => ({ value: format, label: format })));
   let normalizedSearchQuery = $derived(normalizeSearch(activeView === "Songs" ? songsSearchQuery : searchQuery));
   let libraryTracksById = $derived(new Map(tracks.map((track) => [track.id, track])));
+  let libraryTrackIds = $derived(new Set(libraryTracks.map((track) => track.id)));
   let selectedAlbum = $derived(displayAlbums.find((album) => album.id === selectedAlbumId) ?? null);
   let selectedArtist = $derived(displayArtists.find((artist) => artist.name === selectedArtistName) ?? null);
   let selectedGenre = $derived(displayGenres.find((genre) => genre.name === selectedGenreName) ?? null);
@@ -1004,6 +1005,9 @@
   let currentTrackCoverArtPath = $derived(currentTrack ? trackCoverPath(currentTrack) : null);
   let currentTrackCoverArtSrc = $derived(localImageSource(currentTrackCoverArtPath));
   let currentTrackDuration = $derived(durationSeconds ?? currentTrack?.durationSeconds ?? null);
+  let currentLyricsTrackPath = $derived(currentTrack?.filePath ?? null);
+  let currentLyricsSourcePath = $derived(currentTrack?.lyricsPath ?? null);
+  let currentLyricsSourceKind = $derived(currentTrack?.lyricsKind ?? null);
   let syncedLyricLines = $derived(currentLyrics?.kind === "synced" ? parseLrcLyrics(currentLyrics.text) : []);
   let plainLyricStanzas = $derived(
     currentLyrics?.kind === "plain" && currentLyrics.text.trim()
@@ -1215,7 +1219,25 @@
   }
 
   $effect(() => {
-    void loadCurrentTrackLyrics(currentTrack?.filePath ?? null);
+    const path = currentLyricsTrackPath;
+    // Reload for a different track or a change to its scanned lyrics source.
+    currentLyricsSourcePath;
+    currentLyricsSourceKind;
+    untrack(() => void loadCurrentTrackLyrics(path));
+  });
+
+  $effect.pre(() => {
+    if (activeView !== "Albums" || selectedAlbum || visibleAlbums.length === 0) return;
+
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !focused.closest(".albums-landing .album-card")) return;
+
+    // Reordering a focused card may detach it briefly and drop keyboard focus.
+    void tick().then(() => {
+      if (focused.isConnected && document.activeElement === document.body) {
+        focused.focus({ preventScroll: true });
+      }
+    });
   });
 
   $effect(() => {
@@ -1441,6 +1463,8 @@
         event.stopPropagation();
         openShortcutHelp();
       } else if (event.code === "Space") {
+        if (event.target instanceof Element && event.target.closest("button, summary")) return;
+
         event.preventDefault();
         event.stopPropagation();
         void handleTogglePlayback();
@@ -2287,7 +2311,24 @@
     statsRevision += 1;
     if (sameLibrary) {
       const scannedById = new Map(scannedTracks.map((track, index) => [track.id, { track, index }]));
-      playbackQueue = playbackQueue.map((track) => scannedById.get(track.id)?.track ?? track);
+      const nextQueue: Track[] = [];
+      const nextIndexByOldIndex = new Map<number, number>();
+      const oldOrder = isShuffleEnabled ? playbackOrder : [];
+
+      playbackQueue.forEach((track, index) => {
+        const refreshedTrack = scannedById.get(track.id)?.track;
+        // Keep the currently loaded track as the queue's playback position.
+        if (!refreshedTrack && index !== currentQueueIndex) return;
+
+        nextIndexByOldIndex.set(index, nextQueue.length);
+        nextQueue.push(refreshedTrack ?? track);
+      });
+      playbackQueue = nextQueue;
+      currentQueueIndex = currentQueueIndex === null ? null : nextIndexByOldIndex.get(currentQueueIndex) ?? null;
+      shuffledQueueOrder = oldOrder.flatMap((index) => {
+        const nextIndex = nextIndexByOldIndex.get(index);
+        return nextIndex === undefined ? [] : [nextIndex];
+      });
       if (currentTrack) {
         const scannedTrack = scannedById.get(currentTrack.id);
         currentTrack = scannedTrack?.track ?? currentTrack;
@@ -5197,7 +5238,7 @@
   }
 
   function isQueueEligible(track: Track) {
-    return !unavailableTrackIds.has(track.id) && !ignoredTrackIds.has(track.id);
+    return libraryTrackIds.has(track.id) && !unavailableTrackIds.has(track.id) && !ignoredTrackIds.has(track.id);
   }
 
   function gaplessCandidate(queue: Track[], queueIndex: number, order: number[]) {
@@ -5252,6 +5293,10 @@
   ) {
     const track = (nextQueue?.tracks ?? playbackQueue)[queueIndex];
     if (!track || isStartingTrack || isTagWriteSuspendingPlayback) {
+      return;
+    }
+    if (!libraryTrackIds.has(track.id)) {
+      playbackError = "This track is no longer in your library.";
       return;
     }
     if (unavailableTrackIds.has(track.id)) {
@@ -5824,10 +5869,20 @@
       applyPlaybackStatus(status, {
         applyPosition: playbackSeekCoordinator.allowsPositionUpdate(positionSnapshot),
       });
-      if (action === "stop" && playbackSeekCoordinator.allowsPositionUpdate(positionSnapshot)) {
-        await handleSeek(0);
+      if (action === "stop") {
+        void maybeRecordTrackPlay(status.hasEnded);
+        if (playbackSeekCoordinator.allowsPositionUpdate(positionSnapshot)) await handleSeek(0);
+        if (!isCurrent()) return;
+
+        resetPlaybackListenSession(currentTrack);
+        if (playbackSeekCoordinator.hasPendingSeek(trackPath)) {
+          playbackListenProgress.forgetPosition();
+        } else {
+          playbackListenProgress.observe(positionSeconds, performance.now(), false);
+        }
+      } else {
+        await maybeRecordTrackPlay(status.hasEnded);
       }
-      await maybeRecordTrackPlay();
     } catch (error) {
       if (isCurrent()) playbackError = error instanceof Error ? error.message : String(error);
     } finally {
@@ -6327,7 +6382,7 @@
   function activityLabel({ playCount, listenedMs = 0 }: ListeningActivity) {
     const labels = [];
     if (showPlayCounts) labels.push(playCountLabel(playCount));
-    if (showListeningTime) labels.push(listeningTotalLabel(listenedMs, playCount));
+    if (showListeningTime) labels.push(listeningDurationLabel(listenedMs));
     return labels.join(" · ");
   }
 
@@ -8502,7 +8557,7 @@
               </div>
             {:else}
               <div class="album-grid">
-                {#each visibleAlbums as album}
+                {#each visibleAlbums as album (album.id)}
                   <article class="album-card" oncontextmenu={(event) => openAlbumContextMenu(event, album)}>
                     <div class="album-card-main">
                       <div class="album-art" style={`--item-color: ${album.color}`}>
@@ -11518,6 +11573,8 @@
     width: 100%;
     min-width: 0;
     overflow: auto;
+    /* Keep the viewport steady as artwork and listening activity update. */
+    overflow-anchor: none;
     padding: 32px 32px var(--content-bottom-padding);
     scroll-padding-bottom: var(--content-bottom-padding);
   }
