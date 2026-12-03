@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Track } from "$lib/types/library";
-  import { listeningDurationLabel, listeningTotalLabel } from "$lib/utils/listeningStats";
+  import { listeningDurationLabel } from "$lib/utils/listeningStats";
   import { localImageSource } from "$lib/utils/localImage";
 
   type Props = {
@@ -233,7 +233,7 @@
               {#if track.ignored || (!listenedMs && !track.playCount)}
                 <span class="song-metric-empty" aria-hidden="true">—</span>
               {:else if !listenedMs}
-                <span class="song-metric" title="No listening time was saved for these plays">{listeningTotalLabel(listenedMs, track.playCount)}</span>
+                <span class="song-metric" title="No listening time was saved for these plays">{listeningDurationLabel(listenedMs)}</span>
               {:else}
                 <span class="song-metric" title={`${listeningDurationLabel(listenedMs)} listened`}>
                   {listeningDurationLabel(listenedMs)}<span class="song-metric-label"> listened</span>

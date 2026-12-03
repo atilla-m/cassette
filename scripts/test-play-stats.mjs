@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildAlbums, buildArtists, buildGenres } from "../src/lib/data/libraryViews.ts";
-import { listeningTotalLabel } from "../src/lib/utils/listeningStats.ts";
+import { listeningDurationLabel } from "../src/lib/utils/listeningStats.ts";
 import { ListeningTimeBuffer, PlaybackListenProgress } from "../src/lib/utils/playbackListenProgress.ts";
 import {
   nextStatsLimit,
@@ -99,10 +99,9 @@ test("late replies and transient zero or jumped positions retain the real progre
   assert.equal(progress.observe(2, 2100, true), 0.25);
 });
 
-test("old plays without timing have an unavailable duration", () => {
-  assert.equal(listeningTotalLabel(0, 6), "Time unavailable");
-  assert.equal(listeningTotalLabel(0, 0), "0s");
-  assert.equal(listeningTotalLabel(488_000, 1), "8m 8s");
+test("listening durations display zero as 0s", () => {
+  assert.equal(listeningDurationLabel(0), "0s");
+  assert.equal(listeningDurationLabel(488_000), "8m 8s");
 });
 
 test("measured audio is split across a minute boundary and in-flight samples retain later updates", () => {
