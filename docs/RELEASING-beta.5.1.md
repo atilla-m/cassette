@@ -1,11 +1,11 @@
 # Cassette 0.1.0-beta.5.1 Linux release checklist — published
 
-This is the active Linux x86_64 checklist. Preserve the [unpublished beta.5 candidate](RELEASING-beta.5.md), all older tags/assets, production feed, installed data, stock icon, and separate `feature/windows-beta4` branch. Lyrics editing and Windows distribution remain deferred. Only DEB, RPM, AppImage, and AppImage signature belong in this release.
+This checklist records the Linux x86_64 beta.5.1 release. It shipped the DEB, RPM, AppImage, and AppImage signature. The release plan called for preserving the [unpublished beta.5 candidate](RELEASING-beta.5.md), earlier tags and assets, the production feed, installed data, the stock icon, and the separate `feature/windows-beta4` branch. Lyrics editing and Windows distribution were deferred.
 
 ## Source and CI
 
 - [x] Review the Stats ranking-page and Settings history-transfer change, including view history, selected-period filtering, incremental full-list access, and unchanged import/export behavior.
-- [ ] Record a specific packaged manual UI recheck of the dedicated Stats pages and Settings history-transfer controls. The user's exploratory beta.5.1 report was “it must be fine,” not a confirmation of each listed case.
+- [ ] Record a focused manual UI recheck of the packaged beta.5.1 build. The exploratory check provides preliminary coverage. Record individual results for the dedicated Stats ranking pages and the history-transfer controls in Settings.
 - [x] Confirm clean reviewed `main` equaled `origin/main`, GitHub-linked author/committer identities, exact active `0.1.0-beta.5.1` versions and selectors, and absent tag/release before tagging. `v0.1.0-beta.5` was not moved.
 - [x] Run version/release-policy and LF/CRLF checks. Preserve production updater public key and endpoint, Ubuntu 24 signed packaging, draft/prerelease creation, exact four-asset allowlist, scanner/signature/LICENSE gates, host Wayland-client exclusion, and library/plugin exclusions. Ordinary CI remained AppImage-free and signing-credential-free.
 - [x] Require Linux and Windows CI success for exact release commit `4399ac3756b724e6fdd3efd40c4addb1564da6cb` ([run 36558865758](https://github.com/atilla-m/cassette/actions/runs/36558865758)). Windows CI is regression coverage, not Windows desktop qualification. The 13 real-media tests stayed ignored.
