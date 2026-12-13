@@ -106,12 +106,8 @@ entries. Saved synthetic FLACs remain available for inspection.
 3. Optionally use Scan ripped folder and check chosen titles in Songs. Saved
    TITLE tags can also be read with the diagnostic's `verify-rips.py`.
 
-The automated browser/native tests exercise the two sides of IPC separately;
-the complete native GUI flow awaits the user's manual result. Physical discs
-are deliberately untested. Native diagnostic lookup is disabled; deferred lookup
-responses were exercised in browser tests instead. No claim is made about the
-exact original disc/session beyond the reproduced lookup race above.
-
-The Settings/icons remain approved and intact. This CD-only checkpoint is
-uncommitted, awaiting manual confirmation before commit, push and exact-commit
-CI.
+The browser tests exercised deferred lookup responses with mocked native
+calls. The native diagnostic used a synthetic disc with metadata lookup
+disabled and tested the FLAC output separately. These checks reproduce the
+overwrite race and verify each side of the rip request. A full native GUI
+run and physical-disc testing remain open for this checkpoint.

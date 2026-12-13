@@ -30,7 +30,7 @@ Imports are limited to 256 MiB and two million events; custom chart ranges to 10
 
 Build the native executable with `npm run tauri -- build --no-bundle`, then run `node scripts/prepare-detailed-stats-diagnostic.mjs /absolute/new/test-directory`. The script refuses an existing destination, copies the diagnostic binary, generates 120 disposable WAV/LRC fixtures and seeds two independent profiles at different music paths. It never reads your library. The generated `launch.sh` accepts `source` (default) or `destination` and pins all four XDG directories. `EXPECTED.json` records initial totals and dates; the profiles remain persistent for restart checks.
 
-Recorded qualification: the user confirmed the navigation recheck passed. An isolated synthetic export was inspected and contained 120 track references and 484 all-time plays: 304 dated events plus 180 undated legacy plays. The nine focused native export/import tests pass, including moved paths, repeat and older imports, unresolved matches, invalid backups, and transactional failure. Physical-device transfer and restoration of a real library have not been manually tested.
+The manual navigation recheck passed. The synthetic export contained 120 track references and 484 all-time plays, with 304 dated events and 180 undated legacy plays. All nine native export and import tests passed, covering moved paths, repeat and older imports, unresolved matches, invalid backups, and transaction failures. Transfer between physical devices and restoration of a real library remain open manual checks.
 
 Remaining manual checks; do not mark them passed without a report:
 
