@@ -70,8 +70,6 @@ runtime. Only its Cassette binary is replaced. A native probe confirmed the
 desktop font (Comfortaa Medium 11), GTK 3.24.41, WebKit 2.52.6 and Pango 1.52.1,
 matching the approved icon review's rendering environment.
 
-The user approved committing and pushing this Settings-only checkpoint on
-`feature/settings-section-tabs`, based on approved icon commit `8cef212`.
-Individual manual-check results were not supplied; native dialog/notification
-delivery is not claimed as automatically verified. CI is checked against the
-resulting checkpoint commit.
+The isolated checks exercised the Settings UI with mocked native effects.
+Native dialogs and notification delivery still require individual manual
+results. Use the CI results for the checkpoint commit when reviewing the build.
